@@ -102,3 +102,28 @@ def test_decision_rule_clear_case():
         {"urgence_maximale": -30.0, "urgence_moderee": -25.0, "differee": -2.0}, load_decision_rule(), 0.5
     )
     assert level == most_likely == "differee" and not review
+
+
+def test_log_lines_stay_whole_under_concurrency(tmp_path):
+    # Sous charge, chaque appel doit rester une ligne JSON complete dans le journal.
+    from concurrent.futures import ThreadPoolExecutor
+
+    from triage.api.main import _log
+
+    settings = Settings(api_key="k", log_path=tmp_path / "log.jsonl")
+    record = {"request_id": "x", "texte": "y" * 5000}
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(lambda _: _log(settings, record), range(200)))
+    lines = settings.log_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 200
+    assert all(json.loads(line) == record for line in lines)
+
+
+def test_invalid_request_is_logged_without_content(tmp_path):
+    settings = Settings(api_key="k", log_path=tmp_path / "log.jsonl")
+    with TestClient(create_app(settings, FakeModel)) as client:
+        response = client.post("/triage", headers={"X-API-Key": "k"}, json={"cas_clinique": "secret court"})
+    assert response.status_code == 422
+    record = json.loads(settings.log_path.read_text(encoding="utf-8"))
+    assert record["statut"] == 422 and "cas_clinique" in record["erreur"]
+    assert "secret" not in json.dumps(record)

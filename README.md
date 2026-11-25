@@ -297,6 +297,17 @@ python -m triage.api                     # http://127.0.0.1:8000/docs
 Niveau décidé par les log-probabilités et la règle de coût, explication
 générée, chaque appel journalisé : [`docs/api.md`](docs/api.md).
 
+### Servir le modèle avec vLLM (Docker)
+
+```bash
+python -m triage.training.merge_adapter        # modèle fusionné (LoRA intégré aux poids)
+docker compose --profile serve up -d --build   # vLLM + API, TRIAGE_API_KEY dans .env
+python -m triage.evaluation.api_benchmark      # robustesse, latence, traçabilité
+```
+
+Sur la RTX 2060 : niveau en 0,12 s (p50), 2,5 s avec l'explication, mêmes
+décisions qu'à l'évaluation sur 98 % du test ([`docs/api.md`](docs/api.md)).
+
 ### Tout lancer avec Docker
 
 ```bash
@@ -377,8 +388,8 @@ Les scripts vérifient que le serveur MLflow répond avant de démarrer, pour
 - [x] Modèle final et jeu d'évaluation clinique publiés sur Hugging Face
 - [ ] Relecture clinique de 50 annotations
 - [x] API FastAPI locale (clé d'API, logs de chaque décision, tests) : [`docs/api.md`](docs/api.md)
-- [ ] Service par vLLM en Docker
-- [ ] Déploiement de l'endpoint de démonstration sur un cloud GPU
+- [x] Service par vLLM en Docker (modèle fusionné, parité avec l'évaluation, banc de test) : [`docs/api.md`](docs/api.md)
+- [ ] Déploiement de l'endpoint de démonstration sur Azure (GPU)
 - [ ] CI/CD GitHub Actions (tests, build de l'image, déploiement des versions du modèle)
 - [ ] Rapport technique : méthode, métriques, check-list go/no-go, monitoring
 

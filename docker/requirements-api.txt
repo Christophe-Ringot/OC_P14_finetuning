@@ -1,0 +1,8 @@
+# Image de l'API (docker/api.Dockerfile) : pas de torch, le modele tourne dans vLLM.
+# Memes versions que le venv local.
+fastapi==0.162.2
+uvicorn==0.54.0
+pydantic==2.14.1
+httpx==0.28.1
+transformers==5.20.2
+tokenizers==0.23.3

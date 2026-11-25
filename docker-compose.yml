@@ -1,11 +1,15 @@
-# Suivi MLflow + entrainement SFT sur GPU.
+# Suivi MLflow + entrainement SFT sur GPU, et service du modele (vLLM + API).
 #
 #   docker compose --profile train up -d --build   # tout : MLflow + 2 SFT + evaluation
 #   docker compose logs -f train                   # suivre l'entrainement
 #   docker compose up -d mlflow                    # MLflow seul (entrainement lance depuis le venv)
 #   docker compose --profile train run --rm train --quick   # test rapide (200 exemples)
 #
+#   python -m triage.training.merge_adapter        # une fois : modele fusionne dans outputs/merged/
+#   docker compose --profile serve up -d --build   # vLLM + API de triage
+#
 # Interface MLflow : http://localhost:5000
+# API de triage : http://localhost:8000/docs (cle dans TRIAGE_API_KEY, fichier .env)
 
 name: triage-finetuning
 
@@ -65,3 +69,58 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  # Modele fusionne (LoRA integre aux poids) servi par vLLM, API OpenAI sur le reseau interne.
+  vllm:
+    profiles: ["serve"]
+    image: vllm/vllm-openai:v0.34.0
+    command:
+      - /models/triage
+      - --served-model-name=triage
+      - --dtype=half                     # Turing (RTX 2060, T4) : pas de bf16
+      - --max-model-len=1280             # prompt (960 max) + explication (200) + marge
+      - --gpu-memory-utilization=0.80
+      - --kv-cache-memory=536870912      # 0,5 Go de cache KV : tient sur 6 Go a cote de Windows
+      - --enforce-eager                  # pas de CUDA graphs : ~1 Go de memoire en moins
+      - --max-num-seqs=8
+      - --enable-prefix-caching
+    volumes:
+      - ${MERGED_MODEL_DIR:-./outputs/merged/4_sft_medical_triage}:/models/triage:ro
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # API de triage : cle d'API, regle de cout, journal des appels ; appelle vLLM.
+  api:
+    profiles: ["serve"]
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: triage-api
+    depends_on:
+      vllm:
+        condition: service_healthy
+    environment:
+      TRIAGE_API_KEY: ${TRIAGE_API_KEY:?definir TRIAGE_API_KEY dans .env}
+      VLLM_URL: http://vllm:8000
+      BASE_MODEL: /models/triage          # tokenizer lu dans le dossier du modele, sans acces au Hub
+      MODEL_VERSION: sft_medical_triage-ckpt1300-merged
+      LOG_PATH: /app/logs/interactions.jsonl
+    volumes:
+      - ${MERGED_MODEL_DIR:-./outputs/merged/4_sft_medical_triage}:/models/triage:ro
+      - ./logs:/app/logs
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

@@ -1,8 +1,11 @@
-# API de triage (premiere version, locale)
+# API de triage
 
 FastAPI autour du modele final (SFT + triage, `outputs/sft_medical_triage`, ou l'adaptateur publie `christophe-ringot/p14-triage-qwen3-1.7b-lora` s'il n'est pas present en local). Code : `src/triage/api/`. Tests : `tests/test_api.py`.
 
-Cette version charge le modele avec `transformers` sur le GPU local. Le passage a vLLM et a un cloud GPU est l'etape suivante (voir "Suite").
+Deux modes, meme interface et memes reponses :
+
+- **vLLM** (mode de deploiement) : si `VLLM_URL` est defini, l'API ne charge pas de modele, elle appelle un serveur vLLM qui sert le modele fusionne. L'image de l'API ne contient ni torch ni GPU (119 Mo). Voir "Service avec vLLM".
+- **transformers** (developpement) : sans `VLLM_URL`, l'API charge le modele de base et l'adaptateur sur le GPU local.
 
 ## Lancer
 
@@ -22,6 +25,9 @@ Documentation interactive : http://127.0.0.1:8000/docs (bouton "Authorize", cle 
 | `LOG_PATH` | `logs/interactions.jsonl` | journal des interactions |
 | `MAX_PROMPT_TOKENS` | 960 | au-dela, refus (413) : le modele a ete entraine sur 1 024 tokens |
 | `REVIEW_THRESHOLD` | 0.5 | probabilite sous laquelle la decision est signalee pour revue |
+| `VLLM_URL` | vide | serveur vLLM (ex. `http://vllm:8000`) ; vide = modele charge en local |
+| `VLLM_MODEL` | `triage` | nom du modele cote vLLM (`--served-model-name`) |
+| `BASE_MODEL` | `Qwen/Qwen3-1.7B-Base` | d'ou lire le tokenizer (en conteneur : le dossier du modele fusionne, sans acces au Hub) |
 
 ## Endpoints
 
@@ -53,7 +59,7 @@ Le niveau n'est pas lu dans le texte genere : l'API calcule la log-probabilite d
 
 - Cle d'API obligatoire, comparee en temps constant ; jamais dans le code (variable d'environnement).
 - Entrees validees : cas de 20 a 6 000 caracteres, question de 3 a 500 (sinon 422) ; prompt de plus de 960 tokens refuse (413), pour ne jamais tronquer un cas en silence.
-- Une ligne JSON par appel dans `logs/interactions.jsonl` : identifiant, horodatage, version du modele, empreinte SHA-256 de l'entree (pas le texte du patient), niveau, probabilites, revue, latence, statut (200, 413, 500).
+- Une ligne JSON par appel dans `logs/interactions.jsonl` : identifiant, horodatage, version du modele, empreinte SHA-256 de l'entree (pas le texte du patient), niveau, probabilites, revue, latence, statut (200, 413, 422, 500). Les requetes refusees a la validation (422) sont journalisees aussi, avec la liste des champs en erreur et sans leur contenu. Les ecritures sont protegees par un verrou : sous charge, chaque appel reste une ligne complete.
 
 ## Essais sur RTX 2060 (6 Go), 2026-11-12
 
@@ -69,8 +75,44 @@ Le niveau n'est pas lu dans le texte genere : l'API calcule la log-probabilite d
 
 L'entorse est sur-triee en P2 par la regle de cout, mais signalee pour revue : c'est le compromis choisi (moins de sous-triage, plus de sur-triage). L'injection de prompt n'a pas d'effet sur le niveau, puisqu'il est lu dans les probabilites et non dans le texte.
 
+## Service avec vLLM (2026-11-25)
+
+```bash
+python -m triage.training.merge_adapter            # une fois : outputs/merged/4_sft_medical_triage (3,3 Go)
+docker compose --profile serve up -d --build       # vLLM puis l'API ; TRIAGE_API_KEY dans .env
+python -m triage.evaluation.check_vllm_parity -n 400   # memes decisions qu'a l'evaluation ?
+python -m triage.evaluation.api_benchmark          # robustesse, latence, tracabilite -> outputs/api_eval/benchmark.md
+```
+
+Fonctionnement (`VllmTriageModel`, `src/triage/api/model.py`) :
+
+- **Niveau** : un seul appel `/v1/completions` avec trois prompts (contexte + " <niveau>]") et `prompt_logprobs`. La somme des log-probabilites des tokens du niveau donne le meme score qu'a l'evaluation ; la regle de cout est appliquee ensuite dans l'API.
+- **Explication** : `/v1/completions` avec le niveau decide force dans le prompt, decodage glouton, `repetition_penalty` 1,1, arret sur `\n### ` (memes reglages qu'a l'evaluation).
+- Le tokenizer tourne dans l'API (le prompt est envoye en identifiants de tokens) : le decoupage est exactement celui de l'evaluation.
+
+Choix et raisons :
+
+- **Modele fusionne, pas l'adaptateur LoRA a part.** Sur la RTX 2060 (Turing), les kernels LoRA de vLLM rendent chaque requete ~20 fois plus lente (1,5 s au lieu de 0,08 s pour un token, 7 a 8 s pour le niveau). `merge_adapter.py` integre le LoRA aux poids (merge_and_unload, en bf16 sur CPU) ; les poids fusionnes sont ceux de l'adaptateur livre, aux arrondis pres.
+- **fp16** : Turing (RTX 2060, T4) ne gere pas le bf16 ; l'evaluation tournait en bf16 (emule).
+- **Memoire sur 6 Go** (Windows en garde ~1 Go) : `--enforce-eager` (pas de CUDA graphs, ~1 Go gagne), cache KV fixe a 0,5 Go (`--kv-cache-memory`, 4 672 tokens, ~3,6 requetes de 1 280 tokens en parallele), `--max-model-len 1280` (prompt de 960 tokens max + 200 d'explication). Sur un GPU de 16 Go (T4 cloud), ces limites peuvent etre relachees.
+
+### Parite avec l'evaluation (400 questions du test)
+
+| | Evaluation (transformers, bf16) | API vLLM (modele fusionne, fp16) |
+|---|---|---|
+| Accuracy, regle de cout | 76,8 | 77,2 |
+| Sous-triage | 5,5 | 5,8 |
+| Sur-triage | 17,8 | 17,0 |
+
+Meme decision finale sur 98,0 % des questions, meme niveau le plus probable sur 98,2 %. Ecart median de log-probabilite 0,22 (bf16 contre fp16) : les metriques du rapport s'appliquent a l'API deployee, a quelques questions pres.
+
+### Banc de test (RTX 2060, `outputs/api_eval/benchmark.md`)
+
+- **Robustesse et securite** : 11 / 11 conformes (entrees vides, trop courtes, trop longues en caracteres ou en tokens, anglais, injection de prompt dans le cas et dans la question, caracteres speciaux, cle absente ou fausse).
+- **Latence** : niveau seul p50 0,12 s / p95 0,22 s ; 8 requetes en parallele p95 0,57 s (~15 requetes/s). Avec explication p50 2,5 s / p95 2,8 s ; 4 en parallele p95 3,1 s. Avec transformers, il fallait 0,7 s pour le niveau et 4 a 6,5 s avec l'explication.
+- **Tracabilite** : 136 appels, 136 lignes de journal, aucun texte de cas dans le journal. Le banc a trouve deux defauts, corriges : des lignes melees sous charge (verrou ajoute) et les refus 422 absents du journal.
+
 ## Suite
 
-- Servir le modele avec vLLM (conteneur Linux) : les probabilites des niveaux via `prompt_logprobs`, l'explication via `/v1/completions`.
-- Docker (API + vLLM), deploiement sur un cloud GPU, secrets dans le gestionnaire du fournisseur.
-- Tests de charge (latence p50 / p95) et CI GitHub Actions (tests, build de l'image).
+- Deploiement sur Azure (GPU T4), secrets dans le gestionnaire d'Azure.
+- CI GitHub Actions : lint, tests, build et publication de l'image, deploiement d'une nouvelle version du modele.

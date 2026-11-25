@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -8,11 +9,14 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Security
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
 from triage.api.config import Settings
-from triage.api.model import PromptTooLong, TriageModel
+from triage.api.model import PromptTooLong, default_model_factory
 from triage.constants import SHORT
 
 DEFAULT_QUESTION = "Quel est le niveau de priorité de ce patient et pourquoi ?"
@@ -42,14 +46,22 @@ class TriageResponse(BaseModel):
     avertissement: str = AVERTISSEMENT
 
 
+# Les requetes tournent en parallele (vLLM) : sans verrou, deux ecritures peuvent se meler sur une ligne.
+_LOG_LOCK = threading.Lock()
+
+
 def _log(settings: Settings, record: dict) -> None:
     """Une ligne JSON par interaction. Le texte du cas n'est pas journalise, seulement son empreinte."""
-    settings.log_path.parent.mkdir(parents=True, exist_ok=True)
-    with settings.log_path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    with _LOG_LOCK:
+        settings.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with settings.log_path.open("a", encoding="utf-8") as f:
+            f.write(line)
 
 
-def create_app(settings: Settings | None = None, model_factory: Callable[[Settings], object] = TriageModel) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, model_factory: Callable[[Settings], object] = default_model_factory
+) -> FastAPI:
     settings = settings or Settings()
     if not settings.api_key:
         raise RuntimeError("TRIAGE_API_KEY absent : definir la cle d'API dans l'environnement")
@@ -70,6 +82,22 @@ def create_app(settings: Settings | None = None, model_factory: Callable[[Settin
     def check_key(key: str | None = Security(api_key_header)) -> None:
         if not key or not hmac.compare_digest(key, settings.api_key):
             raise HTTPException(status_code=401, detail="Cle d'API absente ou invalide")
+
+    @app.exception_handler(RequestValidationError)
+    async def log_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+        # Une requete refusee (champ vide, trop long...) est aussi une interaction : on la trace, sans son contenu.
+        if request.url.path == "/triage":
+            _log(
+                settings,
+                {
+                    "request_id": str(uuid.uuid4()),
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "modele_version": settings.model_version,
+                    "statut": 422,
+                    "erreur": "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['type']}" for e in error.errors()),
+                },
+            )
+        return await request_validation_exception_handler(request, error)
 
     @app.get("/health")
     def health(request: Request) -> dict:

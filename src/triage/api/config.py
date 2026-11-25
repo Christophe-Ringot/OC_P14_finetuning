@@ -28,6 +28,11 @@ class Settings:
     max_new_tokens: int = int(os.environ.get("MAX_NEW_TOKENS", "200"))
     # Sous ce seuil de probabilite, la decision est signalee pour revue humaine.
     review_threshold: float = float(os.environ.get("REVIEW_THRESHOLD", "0.5"))
+    # Serveur vLLM (ex. http://vllm:8000) : s'il est defini, l'API l'appelle au lieu de charger le modele.
+    vllm_url: str = field(default_factory=lambda: os.environ.get("VLLM_URL", ""))
+    # Nom de l'adaptateur LoRA cote vLLM (option --lora-modules <nom>=<chemin>).
+    vllm_model: str = field(default_factory=lambda: os.environ.get("VLLM_MODEL", "triage"))
+    vllm_timeout: float = float(os.environ.get("VLLM_TIMEOUT", "60"))
 
 
 def load_decision_rule() -> dict:
