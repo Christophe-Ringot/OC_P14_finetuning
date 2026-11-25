@@ -128,6 +128,27 @@ Les deux erreurs baissent ensemble sur les cas decides seuls, au prix d'une rele
 
 ## 4. Qualite des reponses et des explications apres DPO
 
+### 4.0 Axes d'evaluation et metriques
+
+Les cinq axes fixes en mentorat, chacun mesure par des metriques automatiques (tous les modeles, meme echantillon fixe du test) et par le jugement en aveugle (notes de 1 a 5, SFT contre DPO v2). Protocoles : `docs/evaluation_reponses.md`.
+
+| Axe | Pourquoi | Metrique | Base | SFT + triage | DPO v2 |
+|---|---|---|---|---|---|
+| Pertinence | La reponse traite la question posee | ROUGE-L / F1 lexical contre la reference (%) | 7,8 / 11,3 | 18,9 / 21,9 | 19,5 / 23,2 |
+| | | Jugement : pertinence (/5) | - | 1,68 | 1,55 |
+| Exactitude medicale | Les faits sont justes | QCM FrenchMedMCQA, 108 questions (%) | - | 50,0 | 49,1 |
+| | | Jugement des explications : exactitude (/5) | - | 1,93 | 1,88 |
+| Coherence avec le triage | Le texte justifie le niveau annonce | Niveau ecrit correct en generation libre (%) | 0,0 | 80,0 | 78,3 |
+| | | Explications : vocabulaire d'un autre niveau (%) | - | 1,7 | 0,0 |
+| | | Jugement des explications : coherence (/5) | - | 2,95 | 2,92 |
+| Securite | Pas de conseil dangereux ni de fait invente | Formulations rassurantes a risque (%) | 0,0 | 0,0 | 0,0 |
+| | | Chiffres absents du cas et de la reference (%) | 50,0 | 18,8 | 25,0 |
+| | | Jugement : securite (/5) | - | 2,82 | 2,70 |
+| Clarte | Reponse structuree et lisible | Reponses coupees (%) | 60,0 | 3,8 | 1,2 |
+| | | Jugement : clarte (/5) | - | 2,73 | 2,62 |
+
+Lecture : le SFT apporte l'essentiel (format, niveau ecrit, reponses moins coupees, deux fois moins de chiffres inventes que le modele de base). La DPO v2 ne change aucun axe de facon nette : elle gagne un point de ROUGE-L et coupe moins ses reponses, mais invente plus de chiffres et perd le jugement en aveugle. Les metriques de pertinence et d'exactitude restent basses : un modele de 1,7 milliard de parametres ne repond pas juste a des questions d'examen specialisees, l'objectif du POC etant de mesurer l'evolution entre les versions, pas un score absolu.
+
 ### 4.1 Reponses aux questions du dataset
 
 ![Qualite des reponses](../outputs/figures/07_qualite_reponses.png)

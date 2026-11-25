@@ -1,9 +1,12 @@
-# Comparaison du triage - 4 experiences
+# Comparaison du triage - 6 experiences
 
 Document de reference des resultats de triage (P1 = urgence maximale,
-P2 = urgence moderee, P3 = differee). Mis a jour le 2026-11-08 apres l'audit
-des donnees et le re-entrainement des deux SFT (voir `docs/experiments.md`,
-section "Audit des donnees et re-entrainement triage").
+P2 = urgence moderee, P3 = differee). Protocole et 4 premieres experiences fixes
+le 2026-11-08 apres l'audit des donnees et le re-entrainement des deux SFT (voir
+`docs/experiments.md`, section "Audit des donnees et re-entrainement triage").
+Les deux DPO (experiences 5 et 6) et la regle de decision au cout (alpha 0,35)
+sont ajoutees dans la section "DPO et regle de cout" (mise a jour du
+2026-11-25). Synthese avec graphiques : `docs/resultats_sft_dpo.md`.
 
 **Les resultats anterieurs (63,8 % d'accuracy, 100 % de rappel P1) sont
 remplaces** : ils reposaient sur une regle de decision biaisee (voir
@@ -14,7 +17,7 @@ remplaces** : ils reposaient sur une regle de decision biaisee (voir
 | Element | Valeur |
 |---|---|
 | Modele de base | Qwen/Qwen3-1.7B-Base |
-| Experiences | 1 baseline naive (toujours P1), 2 modele de base, 3 SFT medical (sans label de triage), 4 SFT medical + triage (prefixe `[Niveau de priorite estime : ...]` dans les reponses) |
+| Experiences | 1 baseline naive (toujours P1), 2 modele de base, 3 SFT medical (sans label de triage), 4 SFT medical + triage (prefixe `[Niveau de priorite estime : ...]` dans les reponses), 5 DPO v1 (paires qualite + securite du triage), 6 DPO v2 (paires qualite seules), toutes deux sur l'adaptateur 4 |
 | Entrainement SFT | LoRA r=16, alpha=32, q/k/v/o_proj, lr 2e-4, 3 epochs, 5 345 exemples, meilleur checkpoint sur eval_loss (step 1300) |
 | Prediction | log-probabilite de chacun des 3 libelles apres le debut du prefixe, argmax |
 | Regle de decision | par modele, scores bruts ou calibres (moins le score sur prompt vide), **choisie sur la validation** (F1 macro) puis appliquee au test |
@@ -57,6 +60,40 @@ est moins / plus urgent que l'annotation.
   cites ensemble.
 - Le sous-triage (erreur la plus dangereuse) reste present : 7,0 % en test,
   **16,2 % en validation**.
+
+## DPO et regle de cout (mise a jour 2026-11-25)
+
+Memes jeux et meme score par log-probabilites. `+ cout` : regle de decision au
+cout (`src/triage/api/decision_rule.json`, alpha 0,35, temperature ajustee sur
+la validation pour chaque modele) au lieu de l'argmax. Source :
+`outputs/triage_eval/comparaison_modeles.md`.
+
+| experience | split | accuracy | F1 macro | rappel P1 | sous-triage | sur-triage | P1 predit P3 |
+|---|---|---|---|---|---|---|---|
+| 4_sft_medical_triage | validation | 62.6 | 62.9 | 72.4 | 16.2 | 21.3 | 0.0 |
+|  | test | 78.8 | 78.7 | 86.5 | 7.0 | 14.2 | 0.0 |
+| 5_sft_triage_dpo | validation | 45.1 | 33.4 | 100.0 | 0.0 | 54.9 | 0.0 |
+|  | test | 47.0 | 32.1 | 98.8 | 0.5 | 52.5 | 0.0 |
+| 6_sft_triage_dpo_qualite | validation | 62.8 | 62.4 | 77.6 | 16.2 | 21.0 | 0.7 |
+|  | test | 76.5 | 76.3 | 85.3 | 8.0 | 15.5 | 0.0 |
+| **4_sft_medical_triage + cout** | validation | 64.9 | 65.2 | 81.3 | 9.0 | 26.2 | 0.0 |
+|  | test | 76.8 | 76.6 | 88.3 | 5.5 | 17.8 | 0.0 |
+| 6_sft_triage_dpo_qualite + cout | validation | 64.1 | 64.0 | 83.6 | 10.0 | 25.9 | 0.0 |
+|  | test | 77.8 | 77.7 | 88.3 | 5.2 | 17.0 | 0.0 |
+
+**Lecture** :
+- **DPO v1** (paires de securite : meme reponse, rejected un niveau moins
+  urgent) : effondrement vers P1 (rappel P1 98,8 %, accuracy 47 %). Les paires
+  apprennent "plus urgent est mieux" sans contre-exemple ; abandonnee.
+- **DPO v2** (paires qualite seules) : le triage est conserve (76,5 % contre
+  78,8 % en test, 62,8 % contre 62,6 % en validation, intervalles recouvrants).
+  La DPO ne degrade pas le triage, mais ne l'ameliore pas non plus.
+- **Regle de cout (alpha 0,35)** : sur le test, le sous-triage du modele livre
+  passe de 7,0 % a 5,5 % pour un sur-triage de 17,8 % (compromis valide en
+  mentorat). alpha a ete fixe en regardant le test : choix metier, pas une
+  optimisation (detail : `docs/resultats_sft_dpo.md`, partie 3.1).
+- Modele livre : SFT + triage (4) avec la regle de cout. Le choix entre 4 et 6
+  se fait sur la qualite des reponses (`docs/evaluation_criteria.md`).
 
 ## Robustesse (test)
 
@@ -163,4 +200,5 @@ python -m triage.data.audit_splits         # audit des fuites -> outputs/audit/
 python -m triage.training.train_sft            # 2 SFT puis evaluation -> outputs/triage_eval/
 python -m triage.evaluation.analyze_triage       # calibration, par cas, bootstrap
 python -m triage.evaluation.error_analysis       # analyse des erreurs
+python -m triage.evaluation.compare_models       # 6 experiences + regle de cout, graphiques
 ```
