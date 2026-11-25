@@ -94,6 +94,7 @@ Choix et raisons :
 
 - **Modele fusionne, pas l'adaptateur LoRA a part.** Sur la RTX 2060 (Turing), les kernels LoRA de vLLM rendent chaque requete ~20 fois plus lente (1,5 s au lieu de 0,08 s pour un token, 7 a 8 s pour le niveau). `merge_adapter.py` integre le LoRA aux poids (merge_and_unload, en bf16 sur CPU) ; les poids fusionnes sont ceux de l'adaptateur livre, aux arrondis pres.
 - **fp16** : Turing (RTX 2060, T4) ne gere pas le bf16 ; l'evaluation tournait en bf16 (emule).
+- **Modele fusionne heberge sur Hugging Face, en prive** : `christophe-ringot/p14-triage-qwen3-1.7b-merged` (3,3 Go). En cloud, vLLM le telecharge directement (`vllm serve christophe-ringot/p14-triage-qwen3-1.7b-merged`) avec un token en lecture dans `HF_TOKEN`, garde dans le gestionnaire de secrets du fournisseur. Verifie le 2026-11-25 depuis un cache vide : telechargement en ~3 min, chargement en 2 s. En local, compose monte le dossier `outputs/merged/` sans acces au Hub.
 - **Memoire sur 6 Go** (Windows en garde ~1 Go) : `--enforce-eager` (pas de CUDA graphs, ~1 Go gagne), cache KV fixe a 0,5 Go (`--kv-cache-memory`, 4 672 tokens, ~3,6 requetes de 1 280 tokens en parallele), `--max-model-len 1280` (prompt de 960 tokens max + 200 d'explication). Sur un GPU de 16 Go (T4 cloud), ces limites peuvent etre relachees.
 
 ### Parite avec l'evaluation (400 questions du test)
