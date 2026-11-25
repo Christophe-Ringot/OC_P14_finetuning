@@ -86,6 +86,8 @@ services:
       - --enable-prefix-caching
     volumes:
       - ${MERGED_MODEL_DIR:-./outputs/merged/4_sft_medical_triage}:/models/triage:ro
+    ports:
+      - "127.0.0.1:8001:8000"            # acces direct depuis la machine seulement (controles de parite, relecture)
     shm_size: 2gb
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
