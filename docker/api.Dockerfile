@@ -2,7 +2,8 @@
 FROM python:3.12-slim
 
 # Rattache le package GHCR au depot : la CI peut le publier avec son jeton, et il herite de la visibilite.
-LABEL org.opencontainers.image.source="https://github.com/Christophe-Ringot/OC_P14_finetuning" \n      org.opencontainers.image.description="API de triage CHSA (POC) : FastAPI, le modele est servi par vLLM"
+LABEL org.opencontainers.image.source="https://github.com/Christophe-Ringot/OC_P14_finetuning" \
+      org.opencontainers.image.description="API de triage CHSA (POC) : FastAPI, le modele est servi par vLLM"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
