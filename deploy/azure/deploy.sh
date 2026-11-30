@@ -5,6 +5,8 @@
 #   - arret automatique chaque soir pour proteger les credits
 # Prerequis : quota "Standard NCASv3_T4 Family" >= 4 vCPU dans la region, TRIAGE_API_KEY et HF_TOKEN dans l'env.
 set -euo pipefail
+# Git Bash (Windows) convertit les arguments commencant par / en chemins Windows : a desactiver pour az.
+export MSYS_NO_PATHCONV=1
 
 RG="${RG:-rg-triage-p14}"
 LOCATION="${LOCATION:-francecentral}"
@@ -18,7 +20,9 @@ DOMAIN="${DNS_LABEL}.${LOCATION}.cloudapp.azure.com"
 
 echo "== Groupe de ressources et Key Vault"
 az group create -n "$RG" -l "$LOCATION" -o none
-az keyvault create -n "$VAULT" -g "$RG" -l "$LOCATION" --enable-rbac-authorization true -o none
+# Relancable : le Key Vault n'est cree que s'il n'existe pas encore.
+az keyvault show -n "$VAULT" -o none 2>/dev/null \
+  || az keyvault create -n "$VAULT" -g "$RG" -l "$LOCATION" --enable-rbac-authorization true -o none
 # Droit d'ecrire les secrets pour l'utilisateur connecte.
 ME=$(az ad signed-in-user show --query id -o tsv)
 az role assignment create --assignee "$ME" --role "Key Vault Secrets Officer" \
