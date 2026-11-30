@@ -12,8 +12,15 @@ TOKEN=$(curl -s -H Metadata:true \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 
 secret() {
-  curl -s -H "Authorization: Bearer $TOKEN" "https://${VAULT}.vault.azure.net/secrets/$1?api-version=7.4" \
-    | python3 -c "import sys, json; print(json.load(sys.stdin)['value'])"
+  # Les droits Key Vault d'une VM neuve mettent quelques minutes a se propager : on reessaie.
+  for _ in $(seq 1 20); do
+    value=$(curl -s -H "Authorization: Bearer $TOKEN" "https://${VAULT}.vault.azure.net/secrets/$1?api-version=7.4" \
+      | python3 -c "import sys, json; print(json.load(sys.stdin).get('value', ''))")
+    [ -n "$value" ] && { echo "$value"; return 0; }
+    sleep 15
+  done
+  echo "secret $1 illisible dans $VAULT" >&2
+  return 1
 }
 
 # .env lisible par root seulement, regenere a chaque demarrage.
@@ -26,5 +33,10 @@ umask 077
 } > .env
 
 docker compose -f docker-compose.azure.yml pull
+
+# Le conteneur de l'API tourne sans droits root : le dossier du journal doit lui appartenir.
+API_UID=$(docker run --rm --entrypoint id "ghcr.io/christophe-ringot/triage-api:${API_TAG:-latest}" -u)
+mkdir -p logs && chown "$API_UID" logs
+
 docker compose -f docker-compose.azure.yml up -d
 echo "Pile lancee : https://${DOMAIN}/docs (vLLM met quelques minutes a charger le modele)"

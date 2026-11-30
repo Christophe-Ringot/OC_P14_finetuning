@@ -1,5 +1,7 @@
 # Deploiement de l'endpoint de demonstration sur Azure
 
+**En ligne depuis le 2026-11-30 : https://triage-p14-2219.francecentral.cloudapp.azure.com/docs** (cle d'API dans l'en-tete `X-API-Key`). Groupe `rg-triage-p14`, VM `vm-triage-t4`, Key Vault `kv-triage-16770`, region France Central. Banc de test : `outputs/api_eval/benchmark_azure.md` (11 / 11, niveau p50 0,08 s, avec explication p50 0,49 s, journal 136 / 136).
+
 Fichiers : `deploy/azure/` (script de creation, compose de la VM, cloud-init, scripts de lancement). CI : `.github/workflows/ci.yml`.
 
 ## Architecture
@@ -24,7 +26,7 @@ Key Vault (triage-api-key, hf-token) --identite managee de la VM--> start.sh -->
 
 1. `az login` sur l'abonnement.
 2. Fournisseurs `Microsoft.Compute`, `Network`, `KeyVault`, `Storage` enregistres (fait le 2026-11-30).
-3. **Quota GPU** : sur un abonnement neuf, `Standard NCASv3_T4 Family` vaut 0 vCPU dans toutes les regions europeennes (verifie le 2026-11-30). Demande dans le portail : Quotas > Compute > "Standard NCASv3_T4 Family vCPUs" > 4, region `francecentral`.
+3. **Quota GPU** : sur un abonnement neuf, `Standard NCASv3_T4 Family` vaut 0 vCPU dans toutes les regions europeennes. Demande dans le portail : Quotas > Compute > "Standard NCASv3_T4 Family vCPUs" > 4, region `francecentral` (accordee le 2026-11-30 en quelques heures).
 4. Image de l'API publiee par la CI sur GHCR et rendue publique (le depot est public).
 
 ## Creer l'endpoint
@@ -48,6 +50,13 @@ python -m triage.evaluation.api_benchmark --url https://<domaine> --label "Azure
 3. Le secret GitHub `AZURE_CREDENTIALS` (principal de service, role Contributor sur `rg-triage-p14`) est requis.
 
 Retour arriere : pousser un tag sur l'ancienne revision, ou `update_model.sh <revision>` sur la VM.
+
+## Points rencontres au premier deploiement
+
+- **Git Bash (Windows)** reecrit les arguments commencant par `/` (`--scope /subscriptions/...`) en chemins Windows : erreur Azure `MissingSubscription`. `deploy.sh` exporte `MSYS_NO_PATHCONV=1` et peut etre relance (Key Vault existant reutilise : `VAULT=kv-... bash deploy/azure/deploy.sh`).
+- **Droits Key Vault d'une VM neuve** : quelques minutes de propagation ; `start.sh` reessaie la lecture des secrets.
+- **Journal** : le conteneur de l'API tourne sans droits root ; `start.sh` donne le dossier `logs/` a son utilisateur.
+- **Ne jamais lancer `start.sh` en `bash -x`** : la trace afficherait le jeton d'acces Key Vault.
 
 ## Arreter, supprimer
 

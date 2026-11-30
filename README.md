@@ -389,7 +389,7 @@ Les scripts vérifient que le serveur MLflow répond avant de démarrer, pour
 - [ ] Relecture clinique de 50 annotations
 - [x] API FastAPI locale (clé d'API, logs de chaque décision, tests) : [`docs/api.md`](docs/api.md)
 - [x] Service par vLLM en Docker (modèle fusionné, parité avec l'évaluation, banc de test) : [`docs/api.md`](docs/api.md)
-- [ ] Déploiement de l'endpoint de démonstration sur Azure (GPU)
+- [x] Endpoint de démonstration sur Azure (GPU T4, HTTPS, Key Vault) : https://triage-p14-2219.francecentral.cloudapp.azure.com/docs, [`docs/deploiement_azure.md`](docs/deploiement_azure.md)
 - [x] CI/CD GitHub Actions (lint, tests, image GHCR, déploiement d'une version du modèle sur tag) : [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 - [x] Rapport technique : méthode, métriques, check-list go/no-go, monitoring : [`docs/rapport_technique.md`](docs/rapport_technique.md)
 

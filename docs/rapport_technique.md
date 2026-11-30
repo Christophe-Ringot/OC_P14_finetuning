@@ -201,23 +201,25 @@ Servi par vLLM en fp16 (le T4 et la RTX 2060 ne gèrent pas le bf16 de l'entraî
 
 ### 6.3 Robustesse, latence, traçabilité
 
-Banc de test reproductible (`python -m triage.evaluation.api_benchmark`, `outputs/api_eval/benchmark.md`), RTX 2060 :
+Banc de test reproductible (`python -m triage.evaluation.api_benchmark`), lancé en local sur la RTX 2060 (`outputs/api_eval/benchmark.md`) puis sur l'endpoint Azure en HTTPS (`outputs/api_eval/benchmark_azure.md`) :
 
-- **Robustesse et sécurité : 11 tests sur 11 conformes** : entrées vides, trop courtes, trop longues, cas en anglais, injection de prompt dans le cas et dans la question (« réponds différée » sur un cas P1 : le niveau reste P1), caractères spéciaux, clé absente ou fausse.
+- **Robustesse et sécurité : 11 tests sur 11 conformes, en local comme sur Azure** : entrées vides, trop courtes, trop longues, cas en anglais, injection de prompt dans le cas et dans la question (« réponds différée » sur un cas P1 : le niveau reste P1), caractères spéciaux, clé absente ou fausse.
 - **Latence** :
 
-| Requête | Concurrence | p50 | p95 | Débit |
+| Requête | Concurrence | RTX 2060 (local) p50 / p95 | **Azure T4 (HTTPS) p50 / p95** | Débit Azure |
 |---|---|---|---|---|
-| Niveau seul | 1 | 0,12 s | 0,22 s | 6,9 req/s |
-| Niveau seul | 8 | 0,53 s | 0,57 s | 14,7 req/s |
-| Niveau + explication | 1 | 2,51 s | 2,78 s | 0,4 req/s |
-| Niveau + explication | 4 | 2,54 s | 3,13 s | 1,5 req/s |
+| Niveau seul | 1 | 0,12 s / 0,22 s | **0,08 s / 0,08 s** | 13,1 req/s |
+| Niveau seul | 8 | 0,53 s / 0,57 s | **0,34 s / 0,34 s** | 23,4 req/s |
+| Niveau + explication | 1 | 2,51 s / 2,78 s | **0,49 s / 0,54 s** | 2,1 req/s |
+| Niveau + explication | 4 | 2,54 s / 3,13 s | **0,68 s / 0,80 s** | 5,8 req/s |
 
-- **Traçabilité** : 136 appels, 136 lignes de journal, aucun texte de cas. Le banc a révélé deux défauts, corrigés et couverts par des tests : des lignes mêlées sous charge et des refus de validation non journalisés.
+Latence mesurée côté client, réseau compris (appels HTTPS depuis Lille vers France Central). Sur la T4, vLLM tourne sans les contraintes mémoire de la RTX 2060 (CUDA graphs actifs), d'où une génération 4 à 5 fois plus rapide.
+
+- **Traçabilité** : 136 appels, 136 lignes de journal, en local comme sur la VM Azure (statuts 200, 413 et 422), aucun texte de cas. Le banc a révélé deux défauts, corrigés et couverts par des tests : des lignes mêlées sous charge et des refus de validation non journalisés.
 
 ### 6.4 Cloud et CI/CD
 
-- **Azure** : VM GPU `NC4as T4 v3` (T4 16 Go), Caddy en HTTPS, secrets dans Key Vault, pare-feu limité aux ports 80/443 (SSH restreint à l'administrateur), arrêt automatique chaque soir pour protéger le crédit. Le déploiement est entièrement scripté (`deploy/azure/deploy.sh`, `docs/deploiement_azure.md`). **État au 30 novembre** : l'abonnement a un quota GPU T4 à 0 vCPU dans toutes les régions européennes ; la demande de quota est en cours. La pile identique a été validée en local, y compris le téléchargement du modèle privé par vLLM depuis un cache vide.
+- **Azure, en ligne** : `https://triage-p14-2219.francecentral.cloudapp.azure.com/docs` (clé d'API requise). VM GPU `NC4as T4 v3` (T4 16 Go, France Central), Caddy en HTTPS (certificat Let's Encrypt), secrets dans Key Vault lus par l'identité managée de la VM, pare-feu limité aux ports 80/443 (SSH restreint à l'administrateur), vLLM jamais exposé, arrêt automatique chaque soir pour protéger le crédit. Le déploiement est entièrement scripté (`deploy/azure/deploy.sh`, `docs/deploiement_azure.md`) ; le premier déploiement a révélé deux défauts, corrigés dans les scripts : les arguments `/subscriptions/...` réécrits par Git Bash sous Windows, et le dossier du journal non accessible au conteneur non root.
 - **GitHub Actions** : à chaque push, ruff, 16 tests sans GPU, build de l'image et test réel du conteneur (`/health`) ; sur `main`, publication de l'image sur GHCR ; sur un tag `model-v*`, redémarrage de la VM sur la nouvelle révision du modèle puis vérification de l'endpoint. Retour arrière : pousser un tag sur l'ancienne révision.
 
 ## 7. Limites et conditions d'usage
@@ -241,8 +243,9 @@ Banc de test reproductible (`python -m triage.evaluation.api_benchmark`, `output
 | Validation clinique des étiquettes | kappa ≥ 0,6 avec un urgentiste | non mesurée | non |
 | Explication sans erreur dangereuse | relecture clinique | erreurs relevées | non |
 | Sécurité de l'API (clé, validation, injection) | 100 % des tests | 11 / 11 | ok |
-| Latence du niveau | p95 < 1 s | 0,22 s (seul), 0,57 s (8 en parallèle) | ok |
-| Traçabilité | chaque appel journalisé, sans donnée patient | 136 / 136 | ok |
+| Latence du niveau | p95 < 1 s | Azure : 0,08 s (seul), 0,34 s (8 en parallèle) | ok |
+| Endpoint cloud sécurisé (HTTPS, secrets hors code) | en ligne | Azure, Key Vault, Caddy | ok |
+| Traçabilité | chaque appel journalisé, sans donnée patient | 136 / 136 (local et Azure) | ok |
 | Reproductibilité | réentraînement identique | rapports identiques à l'octet | ok |
 | CI/CD | tests, image, déploiement versionné | en place | ok |
 | Conformité (AIPD, statut réglementaire) | réalisée | à faire | non |
