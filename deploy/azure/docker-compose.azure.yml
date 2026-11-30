@@ -1,0 +1,71 @@
+# Endpoint de demonstration sur une VM Azure GPU (NC4as T4 v3, 16 Go).
+# Lance par deploy/azure/start.sh, qui lit les secrets dans Key Vault et ecrit /opt/triage/.env.
+#   https://<DOMAIN>/docs  ->  Caddy (HTTPS)  ->  api  ->  vllm (reseau interne, jamais expose)
+
+name: triage
+
+services:
+  # Modele fusionne telecharge depuis le depot Hugging Face prive (token HF_TOKEN, lu dans Key Vault).
+  vllm:
+    image: vllm/vllm-openai:v0.34.0
+    command:
+      - ${MODEL_REPO:-christophe-ringot/p14-triage-qwen3-1.7b-merged}
+      - --revision=${MODEL_REVISION:-main}   # version du modele, changee par la CI sur un tag model-v*
+      - --served-model-name=triage
+      - --dtype=half                         # T4 (Turing) : pas de bf16
+      - --max-model-len=1280
+      - --gpu-memory-utilization=0.85        # 16 Go : pas besoin des limites de la RTX 2060
+      - --enable-prefix-caching
+    environment:
+      HF_TOKEN: ${HF_TOKEN}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # API publiee par la CI sur GHCR ; tokenizer lu depuis le meme depot HF.
+  api:
+    image: ghcr.io/christophe-ringot/triage-api:${API_TAG:-latest}
+    depends_on:
+      vllm:
+        condition: service_healthy
+    environment:
+      TRIAGE_API_KEY: ${TRIAGE_API_KEY}
+      HF_TOKEN: ${HF_TOKEN}
+      VLLM_URL: http://vllm:8000
+      BASE_MODEL: ${MODEL_REPO:-christophe-ringot/p14-triage-qwen3-1.7b-merged}
+      MODEL_VERSION: ${MODEL_REPO:-christophe-ringot/p14-triage-qwen3-1.7b-merged}@${MODEL_REVISION:-main}
+      LOG_PATH: /app/logs/interactions.jsonl
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  # HTTPS automatique (Let's Encrypt) sur le nom DNS Azure de la VM.
+  caddy:
+    image: caddy:2.10.2
+    command: caddy reverse-proxy --from ${DOMAIN} --to api:8000
+    ports:
+      - "80:80"     # challenge Let's Encrypt et redirection vers HTTPS
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  hf-cache:
+  caddy-data:
