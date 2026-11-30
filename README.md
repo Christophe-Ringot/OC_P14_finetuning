@@ -390,14 +390,16 @@ Les scripts vérifient que le serveur MLflow répond avant de démarrer, pour
 - [x] API FastAPI locale (clé d'API, logs de chaque décision, tests) : [`docs/api.md`](docs/api.md)
 - [x] Service par vLLM en Docker (modèle fusionné, parité avec l'évaluation, banc de test) : [`docs/api.md`](docs/api.md)
 - [ ] Déploiement de l'endpoint de démonstration sur Azure (GPU)
-- [ ] CI/CD GitHub Actions (tests, build de l'image, déploiement des versions du modèle)
-- [ ] Rapport technique : méthode, métriques, check-list go/no-go, monitoring
+- [x] CI/CD GitHub Actions (lint, tests, image GHCR, déploiement d'une version du modèle sur tag) : [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+- [x] Rapport technique : méthode, métriques, check-list go/no-go, monitoring : [`docs/rapport_technique.md`](docs/rapport_technique.md)
 
 ## Documentation
 
 | Document                                                     | Contenu                           |
 | ------------------------------------------------------------ | --------------------------------- |
+| [`docs/rapport_technique.md`](docs/rapport_technique.md) | **rapport technique : méthode, résultats, déploiement, go / no-go** |
 | [`docs/resultats_sft_dpo.md`](docs/resultats_sft_dpo.md) | **synthèse SFT / DPO : graphiques, explications, interprétation** |
+| [`docs/deploiement_azure.md`](docs/deploiement_azure.md) | déploiement sur Azure (VM GPU, Key Vault, HTTPS) |
 | [`docs/comparaison_triage.md`](docs/comparaison_triage.md)   | protocole et résultats de triage  |
 | [`docs/experiments.md`](docs/experiments.md)                 | journal de toutes les expériences |
 | [`docs/triage_grid.md`](docs/triage_grid.md)                 | grille d'annotation P1/P2/P3      |
