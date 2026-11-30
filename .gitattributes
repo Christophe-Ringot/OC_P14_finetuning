@@ -1,0 +1,6 @@
+# Scripts executes sous Linux (VM Azure, conteneurs) : toujours en LF
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
