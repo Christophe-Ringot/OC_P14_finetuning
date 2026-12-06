@@ -74,7 +74,7 @@ Le dataset SFT est publié sur Hugging Face (`christophe-ringot/p14-medical-tria
 
 ### 3.1 Modèle et matériel
 
-Qwen3-1.7B-Base : assez petit pour être entraîné sur une RTX 2060 de 6 Go et servi sur un GPU T4, multilingue, licence Apache 2.0. Entraînement en bf16 avec PEFT et TRL, suivi dans MLflow (10 à 22 métriques essentielles par run, courbes, figures). Un réentraînement complet (SFT, génération des paires DPO, DPO) a été relancé après refactorisation : il a reproduit **les mêmes rapports à l'octet près** (11 h 45 sur la RTX 2060).
+Qwen3-1.7B-Base : assez petit pour être entraîné sur une RTX 2060 de 6 Go et servi sur un GPU T4, multilingue, licence Apache 2.0. Entraînement en bf16 avec PEFT et TRL (la RTX 2060 n'a pas de calcul bf16 natif : PyTorch l'émule), suivi dans MLflow (10 à 22 métriques essentielles par run, courbes, figures). Un réentraînement complet (SFT, génération des paires DPO, DPO) a été relancé après refactorisation : il a reproduit **les mêmes rapports à l'octet près** (11 h 45 sur la RTX 2060).
 
 ### 3.2 Les 6 expériences
 
@@ -197,7 +197,7 @@ Secrets (clé d'API, token HF) : Azure Key Vault, lus par l'identité managée d
 
 ### 6.2 Parité avec l'évaluation
 
-Servi par vLLM en fp16 (le T4 et la RTX 2060 ne gèrent pas le bf16 de l'entraînement), le modèle déployé donne **la même décision finale que l'évaluation sur 98,0 % des 400 questions du test** : accuracy 77,2 contre 76,8, sous-triage 5,8 contre 5,5, sur-triage 17,0 contre 17,8. Les métriques de ce rapport s'appliquent donc à l'API.
+Servi par vLLM en fp16 (vLLM refuse le bf16 sur les GPU Turing comme le T4 et la RTX 2060), le modèle déployé donne **la même décision finale que l'évaluation sur 98,0 % des 400 questions du test** : accuracy 77,2 contre 76,8, sous-triage 5,8 contre 5,5, sur-triage 17,0 contre 17,8. Les métriques de ce rapport s'appliquent donc à l'API.
 
 ### 6.3 Robustesse, latence, traçabilité
 
@@ -237,7 +237,7 @@ Latence mesurée côté client, réseau compris (appels HTTPS depuis Lille vers 
 
 | Critère | Seuil pour un pilote | État | Statut |
 |---|---|---|---|
-| Accord avec les annotations (test / validation) | ≥ 75 % | 76,8 % / 64,9 % | partiel |
+| Accord avec les annotations, règle de coût (test / validation) | ≥ 75 % | 76,8 % / 64,9 % | partiel |
 | P1 classé P3 | 0 | 0 | ok |
 | Sous-triage | ≤ 5 % | 5,5 % | non |
 | Validation clinique des étiquettes | kappa ≥ 0,6 avec un urgentiste | non mesurée | non |

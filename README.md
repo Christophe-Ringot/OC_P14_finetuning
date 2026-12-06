@@ -4,7 +4,7 @@
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.6-EE4C2C?logo=pytorch&logoColor=white)
 ![Transformers](https://img.shields.io/badge/🤗_Transformers-5.x-FFD21E)
 ![PEFT](https://img.shields.io/badge/PEFT-LoRA-FFD21E)
-![TRL](https://img.shields.io/badge/TRL-SFT-FFD21E)
+![TRL](https://img.shields.io/badge/TRL-SFT_%7C_DPO-FFD21E)
 ![Datasets](https://img.shields.io/badge/🤗_Datasets-Hub-FFD21E)
 ![Qwen3](https://img.shields.io/badge/Qwen3-1.7B-615CED)
 ![MLflow](https://img.shields.io/badge/MLflow-3.18-0194E2?logo=mlflow&logoColor=white)
@@ -15,13 +15,18 @@
 ![Pandera](https://img.shields.io/badge/Pandera-validation-4B8BBE)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-métriques-F7931E?logo=scikitlearn&logoColor=white)
 ![pandas](https://img.shields.io/badge/pandas-3.x-150458?logo=pandas&logoColor=white)
+![vLLM](https://img.shields.io/badge/vLLM-serving-30A2FF)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Azure](https://img.shields.io/badge/Azure-GPU_T4-0078D4)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI%2FCD-2088FF?logo=githubactions&logoColor=white)
 
 POC d'un assistant qui aide l'infirmier d'accueil des urgences à **classer un
 patient en 3 niveaux de priorité** à partir de la description du cas clinique,
 avec une explication de la décision. Le projet couvre toute la chaîne d'un LLM
 spécialisé : constitution d'un dataset médical bilingue anonymisé, fine-tuning
-SFT LoRA d'un petit modèle open source, évaluation rigoureuse et suivi des
-expériences.
+SFT LoRA d'un petit modèle open source, alignement DPO testé et comparé,
+évaluation rigoureuse, suivi des expériences, service par vLLM derrière une API
+sécurisée déployée sur Azure, et CI/CD.
 
 > Projet 14 de la formation **AI Engineer** d'OpenClassrooms.
 > Le scénario (Centre Hospitalier Saint-Aurélien) est pédagogique : **ce modèle
@@ -112,14 +117,19 @@ final : [`docs/evaluation_criteria.md`](docs/evaluation_criteria.md).
 ## Démarche
 
 ```mermaid
-flowchart LR
+flowchart TB
     A[Sources HF<br/>MediQAl, FrenchMedMCQA,<br/>MedQuAD] --> B[Nettoyage<br/>harmonisation]
     B --> C[Anonymisation<br/>Presidio + spaCy]
     C --> D[Annotation P1/P2/P3<br/>grille FRENCH / Manchester]
     D --> E[Splits par cas<br/>audit anti-fuite]
     E --> F[Dataset publié<br/>Hugging Face]
     F --> G[SFT LoRA<br/>Qwen3-1.7B]
-    G --> H[Évaluation<br/>triage, QCM, sécurité]
+    G --> I[DPO<br/>2 variantes comparées]
+    G --> H[Évaluation<br/>triage, réponses, QCM, sécurité]
+    I --> H
+    H --> J[Modèle livré : SFT + triage<br/>règle de coût, fusionné]
+    J --> K[vLLM + API FastAPI<br/>Azure T4, HTTPS, Key Vault]
+    L[GitHub Actions<br/>tests, image, déploiement] -.-> K
     G -. suivi .-> M[(MLflow)]
     H -. suivi .-> M
 ```
@@ -141,9 +151,16 @@ flowchart LR
 5. **Fine-tuning** : SFT LoRA (r = 16, α = 32, q/k/v/o_proj, lr 2e-4,
    3 epochs, loss sur la réponse seule, meilleur checkpoint sur la loss de
    validation).
-6. **Évaluation** : 4 expériences comparées sur les mêmes splits, intervalles de
-   confiance bootstrap, analyse des erreurs, QCM FrenchMedMCQA et contrôle des
-   conseils dangereux.
+6. **DPO** : deux variantes entraînées sur le modèle SFT (paires de sécurité du
+   triage, puis paires de qualité seules), comparées sous le même protocole et
+   écartées faute de gain mesurable ([`docs/resultats_sft_dpo.md`](docs/resultats_sft_dpo.md)).
+7. **Évaluation** : 6 expériences comparées sur les mêmes splits, intervalles de
+   confiance bootstrap, analyse des erreurs, règle de décision au coût, QCM
+   FrenchMedMCQA, jugement en aveugle des réponses et contrôle des conseils
+   dangereux.
+8. **Déploiement** : modèle fusionné servi par vLLM, API FastAPI (clé, journal
+   sans donnée patient), endpoint HTTPS sur Azure, CI/CD GitHub Actions
+   ([`docs/rapport_technique.md`](docs/rapport_technique.md)).
 
 | Source                                                                        | Langue | Licence    | Usage                        |
 | ----------------------------------------------------------------------------- | ------ | ---------- | ---------------------------- |
@@ -165,10 +182,12 @@ flowchart LR
 │   ├── api/                    # API FastAPI de triage et règle de décision
 │   └── utils/                  # dataset HF, chargement et scoring du modèle, MLflow, markdown, texte
 ├── tests/                      # tests de l'API (sans GPU)
+├── deploy/azure/               # déploiement scripté sur Azure (VM GPU, Key Vault, HTTPS)
+├── .github/workflows/          # CI/CD : lint, tests, image GHCR, déploiement du modèle sur tag
 ├── docs/                       # protocole, résultats, journal des expériences, RGPD
 ├── outputs/                    # rapports et métriques versionnés (poids exclus)
-├── docker/                     # image d'entraînement GPU et dépendances figées
-├── docker-compose.yml          # serveur MLflow + entraînement
+├── docker/                     # images de l'API et de l'entraînement GPU, dépendances figées
+├── docker-compose.yml          # MLflow, entraînement, service vLLM + API
 └── pyproject.toml              # métadonnées du package et dépendances
 ```
 
@@ -374,8 +393,9 @@ Les scripts vérifient que le serveur MLflow répond avant de démarrer, pour
   grille documentée, **sans validation clinique** par un médecin urgentiste.
 - Jeux de validation et de test réduits (moins de 80 groupes de cas chacun) :
   intervalles de confiance larges.
-- Le sous-triage persiste (7,0 % en test, 16,2 % en validation) : un usage
-  réel imposerait une validation humaine systématique des cas P2/P3.
+- Le sous-triage persiste : 7,0 % en test et 16,2 % en validation au niveau le
+  plus probable, 5,5 % et 9,0 % avec la règle de coût. Un usage réel imposerait
+  une relecture humaine des cas incertains (drapeau `a_revoir` de l'API).
 - Modèle de 1,7 milliard de paramètres : connaissances médicales limitées,
   risque d'hallucination dans les explications.
 
