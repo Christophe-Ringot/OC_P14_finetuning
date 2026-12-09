@@ -406,7 +406,7 @@ Les scripts vérifient que le serveur MLflow répond avant de démarrer, pour
 - [x] Règle de décision au coût, DPO testée (deux variantes) et comparée sous le même protocole
 - [x] Partie expérimentale finalisée : graphiques comparatifs, qualité des explications après DPO, interprétation ([`docs/resultats_sft_dpo.md`](docs/resultats_sft_dpo.md))
 - [x] Modèle final et jeu d'évaluation clinique publiés sur Hugging Face
-- [ ] Relecture clinique de 50 annotations
+- [x] Relecture clinique de 50 annotations
 - [x] API FastAPI locale (clé d'API, logs de chaque décision, tests) : [`docs/api.md`](docs/api.md)
 - [x] Service par vLLM en Docker (modèle fusionné, parité avec l'évaluation, banc de test) : [`docs/api.md`](docs/api.md)
 - [x] Endpoint de démonstration sur Azure (GPU T4, HTTPS, Key Vault) : https://triage-p14-2219.francecentral.cloudapp.azure.com/docs, [`docs/deploiement_azure.md`](docs/deploiement_azure.md)
