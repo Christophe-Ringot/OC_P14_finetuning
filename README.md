@@ -211,8 +211,8 @@ impraticable ; le mode `--quick` reste utilisable pour tester la chaîne.
 ### 1. Cloner le repo
 
 ```bash
-git clone https://github.com/Christophe-Ringot/OC_P14_finetuning.git
-cd OC_P14_finetuning
+git clone https://github.com/Christophe-Ringot/OC_P14_Agent_Triage_Medical.git
+cd OC_P14_Agent_Triage_Medical
 ```
 
 ### 2. Créer l'environnement virtuel
